@@ -2,9 +2,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, posix, relative } from 'node:path';
 
-const SKIP = new Set(['.git', 'node_modules', 'dist', '.guardrails']);
+const SKIP = new Set(['.git', 'node_modules', 'dist', '.guardrails', 'test-results', 'playwright-report']);
 
-// All regular files under root as root-relative paths (forward slashes), skipping .git, node_modules, dist and .guardrails.
+// All regular files under root as root-relative paths (forward slashes), skipping the SKIP directories (git data, installs, build and test output, the kit).
 export function walk(root, dir = root) {
   const out = [];
   for (const d of readdirSync(dir, { withFileTypes: true })) {

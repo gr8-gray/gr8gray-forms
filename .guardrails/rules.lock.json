@@ -1,6 +1,6 @@
 {
   "kitVersion": "0.1.0",
-  "kitCommit": "6f94e3f30035127e3ccaef0bd95df00752797dbe",
+  "kitCommit": "82e63c941046471136c95c45655b1a9c4cdf4ee8",
   "stack": [
     "base",
     "worker"
@@ -11,6 +11,7 @@
     "GK-SINGLE-SOURCE",
     "GK-WORKFLOW-PATHS",
     "GK-ACTIONS-PINNED",
+    "GK-NODE-ENGINES",
     "GK-AUTHOR-EMAIL",
     "GK-PUBLIC-TEXT",
     "GK-NO-PROD-DRYRUN",
@@ -29,6 +30,7 @@
     ".guardrails/checks/kit-drift.mjs": "369dcee1403168ef570208957a8a89b46c390da4309007ac5b597168ede9d97e",
     ".guardrails/checks/no-debug.mjs": "9c2496783649aa31c4c7a349919a456e83839f11b88bae830a600da3c84857e5",
     ".guardrails/checks/no-prod-dryrun.mjs": "6f6f3c66d2ca7f61d5351beed4bd26bba1d898054ee4efab8c1b6d3623362370",
+    ".guardrails/checks/node-engines.mjs": "e9542f05fa31551c782576bf607ccff513dc24091761b133a46afbe2d7abeceb",
     ".guardrails/checks/public-text.mjs": "31ee423dc25c88d81003b85ae5b940a67b6981372b2debfe04c86c6f78c790fd",
     ".guardrails/checks/single-source.mjs": "c82c4b4408b61f6dd8d60c7382aa8df541543ba4b8eba06744073a1512f979b9",
     ".guardrails/checks/typecheck-ratchet.mjs": "0094908b5c122b6cf9bfaeb55ee2209cfc5c971ac41bc71576bb598916007b00",
@@ -39,13 +41,13 @@
     ".guardrails/lib/lock.mjs": "de1943b8b90c28f1f440f9ad8593fba4868e9bc5827efa0d3df74727b558c74b",
     ".guardrails/lib/report.mjs": "93f39e97b12bb400be52271bc5d2fc435433ef00ec9853c580ec3e0b04fd6056",
     ".guardrails/lib/runner.mjs": "370e51911ae4b6256f567b6a159e87e66891e35f1ccb20380bed1660caa7a613",
-    ".guardrails/lib/walk.mjs": "1bd711a387ee6051d234fae2fe94fce073cad543b76dcd8cfcd19d89c15531ba",
+    ".guardrails/lib/walk.mjs": "47c1f81ae21d0e01788f7972a6801003c863513b9abbe99e2b3b770f96d060fd",
     ".guardrails/lib/yamlish.mjs": "2fc14dd729e56efba087e7161e81e760784681b92b067bb55c452907b825e71f",
-    ".guardrails/rules/catalog.yaml": "c33e46633b662587717b29be88f370b719a8df2716bbcecc6ee9402e1245dcba"
+    ".guardrails/rules/catalog.yaml": "783efd29d6a2309bd490d1e3277185b43b80451035dfcd347a72a5c95fe1da3d"
   },
   "presets": {
     "biome.json": "10d6e262ea0ff140cfee0f44af6cc7a1874dc94a67c0b9b54ad28aefaed370d2",
     "lefthook.yml": "d5544a11307db2939db748f2ac15437fe8f89721ae3e7cbccb865e3a34aee0c7",
-    ".github/workflows/guardrails.yml": "5b7b6dc022644a4ff84ffee15e0e87feb24b6d0347d593a019549fe8a5b04266"
+    ".github/workflows/guardrails.yml": "af5b17b1a74c8d8ff6744f250f56176e0941c3fffa3b30637be24339d853083b"
   }
 }

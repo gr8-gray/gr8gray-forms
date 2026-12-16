@@ -40,6 +40,14 @@
   message: "Pin the action to its full 40-character commit SHA and keep the tag in a trailing comment, e.g. uses: owner/repo@<sha> # v4. Use a sha256 digest for docker:// images"
   check: checks/actions-pinned.mjs
   fixture: fixtures/GK-ACTIONS-PINNED/
+- id: GK-NODE-ENGINES
+  title: CI runs a Node version the dependencies support
+  source: failed PR ledger 14
+  mechanism: ci-check
+  applies_to: [base]
+  message: "Raise node-version in the workflow so it satisfies the engines range of every direct dependency named here, then run the job's commands locally on that version"
+  check: checks/node-engines.mjs
+  fixture: fixtures/GK-NODE-ENGINES/
 - id: GK-AUTHOR-EMAIL
   title: Commits use an allowed author address
   source: web-build mistakes ledger
