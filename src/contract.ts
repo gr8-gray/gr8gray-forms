@@ -39,11 +39,12 @@ export const TEASER_CONTRACT = {
 
   /** Hidden field the Turnstile widget injects client-side; verified FIRST,
    * before validation, KV, or email — that ordering is what makes the e2e
-   * suite side-effect-free (see CLAUDE.md "Testing safely"). */
+   * suite side-effect-free (see docs/ARCHITECTURE.md "Testing safely"). */
   turnstileTokenField: "cf-turnstile-response",
 
-  /** Response status contract — documented in CLAUDE.md/README.md and
-   * handled by the site's inline submit script (it branches on r.ok only). */
+  /** Response status contract — documented in docs/ARCHITECTURE.md
+   * ("Request contract") and README.md, and handled by the site's inline
+   * submit script (it branches on r.ok only). */
   status: {
     ok: 200,
     savedButEmailFailed: 202,
@@ -60,7 +61,7 @@ export const CANONICAL_SITE_ORIGIN = "https://gr8gray.dev";
 /** Browser origins allowed to POST. Cross-repo trap that CANNOT be
  * single-sourced: every origin the site is actually served from (apex, www,
  * local dev) must be listed here or the browser silently blocks the form.
- * See gr8gray-site/CLAUDE.md "The site↔forms contract". */
+ * See docs/ARCHITECTURE.md "Request contract" (CORS allowlist). */
 export const ORIGIN_ALLOWLIST = [
   CANONICAL_SITE_ORIGIN,
   "https://www.gr8gray.dev",

@@ -1,0 +1,19 @@
+{
+  "authorEmail": {
+    "allow": [
+      "169623101+gr8-gray@users.noreply.github.com"
+    ]
+  },
+  "publicText": {
+    "allowEmails": [
+      "forms@gr8gray.dev"
+    ]
+  },
+  "noDebug": {
+    "allow": []
+  },
+  "externalRules": [],
+  "typecheck": {
+    "cmd": "npx tsc --noEmit"
+  }
+}

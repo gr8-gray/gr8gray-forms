@@ -1,0 +1,13 @@
+# Git hooks, active after `npx lefthook install`. Slow checks (types, drift, workflows) run only in CI.
+pre-commit:
+  parallel: true
+  jobs:
+    - name: guardrails
+      run: node .guardrails/bin/kit.mjs check . --staged --rules GK-NO-DEBUG,GK-DOC-REFS,GK-PUBLIC-TEXT,GK-AUTHOR-EMAIL
+    - name: biome
+      run: npx --no-install biome check --staged --no-errors-on-unmatched --files-ignore-unknown=true
+
+commit-msg:
+  jobs:
+    - name: guardrails
+      run: node .guardrails/bin/kit.mjs check . --commit-msg {1} --rules GK-NO-DEBUG
