@@ -12,9 +12,9 @@
  */
 
 import {
-  BudgetValue,
+  type BudgetValue,
   CANONICAL_SITE_ORIGIN,
-  DeadlineValue,
+  type DeadlineValue,
   ORIGIN_ALLOWLIST,
   TEASER_CONTRACT,
 } from "./contract";
@@ -45,7 +45,8 @@ const ALLOWED_ORIGINS: ReadonlySet<string> = new Set(ORIGIN_ALLOWLIST);
 function corsHeaders(origin: string | null): Record<string, string> {
   // Unknown/missing Origin still gets a valid header (the canonical site) so
   // the response is never CORS-malformed; the browser enforces the mismatch.
-  const allowed = origin && ALLOWED_ORIGINS.has(origin) ? origin : CANONICAL_SITE_ORIGIN;
+  const allowed =
+    origin && ALLOWED_ORIGINS.has(origin) ? origin : CANONICAL_SITE_ORIGIN;
   return {
     "Access-Control-Allow-Origin": allowed,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -55,10 +56,12 @@ function corsHeaders(origin: string | null): Record<string, string> {
   };
 }
 
-function validate(payload: Record<string, unknown>): {
-  ok: true;
-  data: TeaserSubmission;
-} | { ok: false; errors: FieldError[] } {
+function validate(payload: Record<string, unknown>):
+  | {
+      ok: true;
+      data: TeaserSubmission;
+    }
+  | { ok: false; errors: FieldError[] } {
   const errors: FieldError[] = [];
 
   function strField(name: string, max: number): string {
@@ -74,10 +77,16 @@ function validate(payload: Record<string, unknown>): {
     return v.trim();
   }
 
-  function enumField<T extends readonly string[]>(name: string, allowed: T): T[number] {
+  function enumField<T extends readonly string[]>(
+    name: string,
+    allowed: T,
+  ): T[number] {
     const v = payload[name];
     if (typeof v !== "string" || !allowed.includes(v as T[number])) {
-      errors.push({ field: name, reason: `must be one of ${allowed.join("|")}` });
+      errors.push({
+        field: name,
+        reason: `must be one of ${allowed.join("|")}`,
+      });
       return allowed[0];
     }
     return v as T[number];
@@ -86,7 +95,10 @@ function validate(payload: Record<string, unknown>): {
   const data: TeaserSubmission = {
     name_email: strField("name_email", TEASER_CONTRACT.fieldMax.name_email),
     one_liner: strField("one_liner", TEASER_CONTRACT.fieldMax.one_liner),
-    success_metric: strField("success_metric", TEASER_CONTRACT.fieldMax.success_metric),
+    success_metric: strField(
+      "success_metric",
+      TEASER_CONTRACT.fieldMax.success_metric,
+    ),
     deadline: enumField("deadline", TEASER_CONTRACT.enums.deadline),
     budget: enumField("budget", TEASER_CONTRACT.enums.budget),
     examples: strField("examples", TEASER_CONTRACT.fieldMax.examples),
@@ -158,7 +170,11 @@ async function sendEmail(
 }
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    _ctx: ExecutionContext,
+  ): Promise<Response> {
     const origin = request.headers.get("Origin");
     const cors = corsHeaders(origin);
 
@@ -168,7 +184,10 @@ export default {
 
     const url = new URL(request.url);
     if (url.pathname !== TEASER_CONTRACT.path || request.method !== "POST") {
-      return new Response("not found", { status: STATUS.notFound, headers: cors });
+      return new Response("not found", {
+        status: STATUS.notFound,
+        headers: cors,
+      });
     }
 
     let payload: Record<string, unknown>;
@@ -182,7 +201,8 @@ export default {
     }
 
     const token =
-      (payload[TEASER_CONTRACT.turnstileTokenField] as string | undefined) ?? "";
+      (payload[TEASER_CONTRACT.turnstileTokenField] as string | undefined) ??
+      "";
     const remoteip = request.headers.get("CF-Connecting-IP");
 
     const turnstileOk = await verifyTurnstile(
@@ -217,7 +237,7 @@ export default {
     };
 
     // KV write happens BEFORE the email so the lead survives a Brevo outage.
-    // 1-year TTL (documented in CLAUDE.md "Where submissions go" — keep in sync).
+    // 1-year TTL (documented in docs/ARCHITECTURE.md "Where submissions go" — keep in sync).
     await env.FORM_LOG.put(id, JSON.stringify(auditEntry), {
       expirationTtl: 60 * 60 * 24 * 365, // 1 year
     });
@@ -232,11 +252,17 @@ export default {
       // Submission is logged to KV even if email fails — Eric can pull from there.
       console.error("email send failed", err);
       return Response.json(
-        { ok: true, warning: "submission saved but email delivery failed; will retry" },
+        {
+          ok: true,
+          warning: "submission saved but email delivery failed; will retry",
+        },
         { status: STATUS.savedButEmailFailed, headers: cors },
       );
     }
 
-    return Response.json({ ok: true, id }, { status: STATUS.ok, headers: cors });
+    return Response.json(
+      { ok: true, id },
+      { status: STATUS.ok, headers: cors },
+    );
   },
 } satisfies ExportedHandler<Env>;

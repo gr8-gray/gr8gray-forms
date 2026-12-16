@@ -1,0 +1,48 @@
+{
+  "kitVersion": "0.1.0",
+  "kitCommit": "a60d112c68030320ef745dad37cc161474ae9be2",
+  "stack": [
+    "base",
+    "worker"
+  ],
+  "rules": [
+    "GK-NO-DEBUG",
+    "GK-DOC-REFS",
+    "GK-SINGLE-SOURCE",
+    "GK-WORKFLOW-PATHS",
+    "GK-ACTIONS-PINNED",
+    "GK-AUTHOR-EMAIL",
+    "GK-PUBLIC-TEXT",
+    "GK-NO-PROD-DRYRUN",
+    "GK-TYPECHECK",
+    "GK-KIT-DRIFT",
+    "GK-LINT"
+  ],
+  "files": {
+    ".guardrails/bin/kit.mjs": "01c815e108dc8e4214951fabbe94c6cc535e2e1fc4f0f9f0993c619e8f8b503c",
+    ".guardrails/checks/actions-pinned.mjs": "11cfdebda0a68308e4f4c4f5a5d5c0b41d77e67c8bc4b86370e955e12e530f67",
+    ".guardrails/checks/author-email.mjs": "c10c06ee5af5759ac0dcc625f2e02125ff93703f9d6bda8a234d6b73d5afaede",
+    ".guardrails/checks/doc-refs.mjs": "6abc35e962ffb4d9318a5f4b20f60752a5e0f94dbc1752cfa9b107b4c306444e",
+    ".guardrails/checks/kit-drift.mjs": "369dcee1403168ef570208957a8a89b46c390da4309007ac5b597168ede9d97e",
+    ".guardrails/checks/no-debug.mjs": "9c2496783649aa31c4c7a349919a456e83839f11b88bae830a600da3c84857e5",
+    ".guardrails/checks/no-prod-dryrun.mjs": "6f6f3c66d2ca7f61d5351beed4bd26bba1d898054ee4efab8c1b6d3623362370",
+    ".guardrails/checks/public-text.mjs": "31ee423dc25c88d81003b85ae5b940a67b6981372b2debfe04c86c6f78c790fd",
+    ".guardrails/checks/single-source.mjs": "c82c4b4408b61f6dd8d60c7382aa8df541543ba4b8eba06744073a1512f979b9",
+    ".guardrails/checks/typecheck-ratchet.mjs": "0094908b5c122b6cf9bfaeb55ee2209cfc5c971ac41bc71576bb598916007b00",
+    ".guardrails/checks/workflow-paths.mjs": "99ba6389e58d2e562f13acaa34f8b280c0b5b1eafa46899935e98479cd05f4c9",
+    ".guardrails/lib/catalog.mjs": "8d74dfd9ccfc3511ad9e0567c58f2a0ebf2e9917a186c75cb5bae847359e6a38",
+    ".guardrails/lib/email.mjs": "febb304c63f36c65d91b8d8194b66ba790b79d422689230823665737f8eb975a",
+    ".guardrails/lib/jsmask.mjs": "e924387d75666c27ee76791e38aa46ae8327ad698bcf7f096e31afdda4043a92",
+    ".guardrails/lib/lock.mjs": "de1943b8b90c28f1f440f9ad8593fba4868e9bc5827efa0d3df74727b558c74b",
+    ".guardrails/lib/report.mjs": "93f39e97b12bb400be52271bc5d2fc435433ef00ec9853c580ec3e0b04fd6056",
+    ".guardrails/lib/runner.mjs": "370e51911ae4b6256f567b6a159e87e66891e35f1ccb20380bed1660caa7a613",
+    ".guardrails/lib/walk.mjs": "1bd711a387ee6051d234fae2fe94fce073cad543b76dcd8cfcd19d89c15531ba",
+    ".guardrails/lib/yamlish.mjs": "2fc14dd729e56efba087e7161e81e760784681b92b067bb55c452907b825e71f",
+    ".guardrails/rules/catalog.yaml": "df0f0440f8e8db2eb709689513b18bb99f81e878c09e6ba912abc64f33a2e068"
+  },
+  "presets": {
+    "biome.json": "10d6e262ea0ff140cfee0f44af6cc7a1874dc94a67c0b9b54ad28aefaed370d2",
+    "lefthook.yml": "d5544a11307db2939db748f2ac15437fe8f89721ae3e7cbccb865e3a34aee0c7",
+    ".github/workflows/guardrails.yml": "14f8ddb2713f1d86464dc2c1c35bbb644a303b5e669c0f56fdded919de57ebea"
+  }
+}

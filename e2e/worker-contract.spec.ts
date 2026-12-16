@@ -1,10 +1,10 @@
-import { test, expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 // Live-contract checks for the deployed worker. Every test here exits the
 // worker BEFORE the KV write / Brevo email code paths, so none can generate
 // a lead notification. Full happy-path E2E is deliberately deferred — an
 // accepted POST emails Eric a real lead, and Turnstile can't (and shouldn't)
-// be solved headlessly. See CLAUDE.md "Testing safely".
+// be solved headlessly. See docs/ARCHITECTURE.md "Testing safely".
 
 const SITE_ORIGIN = "https://gr8gray.dev";
 
@@ -34,7 +34,9 @@ test("GET /teaser is rejected — only POST exists", async ({ request }) => {
   expect(r.status()).toBe(404);
 });
 
-test("POST with a bogus Turnstile token is rejected with 403", async ({ request }) => {
+test("POST with a bogus Turnstile token is rejected with 403", async ({
+  request,
+}) => {
   // Proves the anti-spam guard is live. The worker verifies Turnstile before
   // validation, KV, or email — a failed token means zero side effects.
   const r = await request.post("/teaser", {

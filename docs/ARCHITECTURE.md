@@ -28,26 +28,26 @@ code is the source.
 
 **Request:** JSON body with:
 
-| field | constraint |
-|---|---|
-| `name_email` | string, required, ≤200 |
-| `one_liner` | string, required, ≤500 |
-| `success_metric` | string, required, ≤500 |
-| `deadline` | `hard` \| `soft` \| `flexible` |
-| `budget` | `lt2k` \| `2to5k` \| `5to10k` \| `10to25k` \| `gt25k` \| `unsure` |
-| `examples` | string, required, ≤1000 |
-| `cf-turnstile-response` | Turnstile token, verified server-side FIRST |
+| field                   | constraint                                                        |
+| ----------------------- | ----------------------------------------------------------------- |
+| `name_email`            | string, required, ≤200                                            |
+| `one_liner`             | string, required, ≤500                                            |
+| `success_metric`        | string, required, ≤500                                            |
+| `deadline`              | `hard` \| `soft` \| `flexible`                                    |
+| `budget`                | `lt2k` \| `2to5k` \| `5to10k` \| `10to25k` \| `gt25k` \| `unsure` |
+| `examples`              | string, required, ≤1000                                           |
+| `cf-turnstile-response` | Turnstile token, verified server-side FIRST                       |
 
 **Responses:**
 
-| status | meaning |
-|---|---|
-| 204 | OPTIONS preflight |
-| 200 | accepted — `{ok:true, id}`; KV logged + email sent |
-| 202 | accepted — KV logged but Brevo email failed (pull the lead from KV) |
-| 400 | invalid JSON or field validation errors (`{ok:false, errors:[{field,reason}]}`) |
-| 403 | Turnstile verification failed |
-| 404 | any other path/method |
+| status | meaning                                                                         |
+| ------ | ------------------------------------------------------------------------------- |
+| 204    | OPTIONS preflight                                                               |
+| 200    | accepted — `{ok:true, id}`; KV logged + email sent                              |
+| 202    | accepted — KV logged but Brevo email failed (pull the lead from KV)             |
+| 400    | invalid JSON or field validation errors (`{ok:false, errors:[{field,reason}]}`) |
+| 403    | Turnstile verification failed                                                   |
+| 404    | any other path/method                                                           |
 
 **Order matters:** Turnstile is checked before validation, and both before any
 side effect. A request with a bad token produces **no KV write and no email** —
