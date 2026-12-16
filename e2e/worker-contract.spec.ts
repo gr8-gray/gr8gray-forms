@@ -2,9 +2,8 @@ import { expect, test } from "@playwright/test";
 
 // Live-contract checks for the deployed worker. Every test here exits the
 // worker BEFORE the KV write / Brevo email code paths, so none can generate
-// a lead notification. Full happy-path E2E is deliberately deferred — an
-// accepted POST emails Eric a real lead, and Turnstile can't (and shouldn't)
-// be solved headlessly. See docs/ARCHITECTURE.md "Testing safely".
+// a lead notification. The accepted submission is tested in happy-path.spec.ts,
+// against the test env only. See docs/ARCHITECTURE.md "Testing safely".
 
 const SITE_ORIGIN = "https://gr8gray.dev";
 

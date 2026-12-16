@@ -12,7 +12,11 @@
   "noDebug": {
     "allow": []
   },
-  "externalRules": [],
+  "externalRules": [
+    "GK-E2E-GATE",
+    "GK-E2E-HAPPY",
+    "GK-DEPLOYED-SHA"
+  ],
   "typecheck": {
     "cmd": "npx tsc --noEmit"
   }

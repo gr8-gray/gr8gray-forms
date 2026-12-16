@@ -1,6 +1,6 @@
 {
   "kitVersion": "0.1.0",
-  "kitCommit": "a60d112c68030320ef745dad37cc161474ae9be2",
+  "kitCommit": "6f94e3f30035127e3ccaef0bd95df00752797dbe",
   "stack": [
     "base",
     "worker"
@@ -16,7 +16,10 @@
     "GK-NO-PROD-DRYRUN",
     "GK-TYPECHECK",
     "GK-KIT-DRIFT",
-    "GK-LINT"
+    "GK-LINT",
+    "GK-E2E-GATE",
+    "GK-E2E-HAPPY",
+    "GK-DEPLOYED-SHA"
   ],
   "files": {
     ".guardrails/bin/kit.mjs": "01c815e108dc8e4214951fabbe94c6cc535e2e1fc4f0f9f0993c619e8f8b503c",
@@ -38,11 +41,11 @@
     ".guardrails/lib/runner.mjs": "370e51911ae4b6256f567b6a159e87e66891e35f1ccb20380bed1660caa7a613",
     ".guardrails/lib/walk.mjs": "1bd711a387ee6051d234fae2fe94fce073cad543b76dcd8cfcd19d89c15531ba",
     ".guardrails/lib/yamlish.mjs": "2fc14dd729e56efba087e7161e81e760784681b92b067bb55c452907b825e71f",
-    ".guardrails/rules/catalog.yaml": "df0f0440f8e8db2eb709689513b18bb99f81e878c09e6ba912abc64f33a2e068"
+    ".guardrails/rules/catalog.yaml": "c33e46633b662587717b29be88f370b719a8df2716bbcecc6ee9402e1245dcba"
   },
   "presets": {
     "biome.json": "10d6e262ea0ff140cfee0f44af6cc7a1874dc94a67c0b9b54ad28aefaed370d2",
     "lefthook.yml": "d5544a11307db2939db748f2ac15437fe8f89721ae3e7cbccb865e3a34aee0c7",
-    ".github/workflows/guardrails.yml": "14f8ddb2713f1d86464dc2c1c35bbb644a303b5e669c0f56fdded919de57ebea"
+    ".github/workflows/guardrails.yml": "5b7b6dc022644a4ff84ffee15e0e87feb24b6d0347d593a019549fe8a5b04266"
   }
 }

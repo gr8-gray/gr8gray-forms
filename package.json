@@ -8,7 +8,9 @@
     "tail": "wrangler tail",
     "prepare": "lefthook install",
     "check": "node .guardrails/bin/kit.mjs check .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test --project=handler",
+    "test:local": "FORMS_LOCAL=1 playwright test"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

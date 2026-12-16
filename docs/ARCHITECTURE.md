@@ -15,8 +15,9 @@ src/index.ts       The worker: CORS, Turnstile verify, schema validation,
                    src/contract.ts — no literals. Read it top to bottom.
 wrangler.toml      Worker name, custom-domain route, KV binding (FORM_LOG),
                    secret names documented in comments
-.github/workflows/deploy.yml   push to main → tsc --noEmit → wrangler deploy
-e2e/               Safe live-contract specs (see "Testing safely")
+.github/workflows/deploy.yml   push to main → test Worker → preview → promote
+.github/workflows/pr.yml       every spec, locally, on each PR
+e2e/               Specs (see "Testing safely")
 ```
 
 ## Request contract
@@ -43,11 +44,12 @@ code is the source.
 | status | meaning                                                                         |
 | ------ | ------------------------------------------------------------------------------- |
 | 204    | OPTIONS preflight                                                               |
-| 200    | accepted — `{ok:true, id}`; KV logged + email sent                              |
+| 200    | accepted — `{ok:true, id}`; email sent, KV logged unless the write failed       |
 | 202    | accepted — KV logged but Brevo email failed (pull the lead from KV)             |
 | 400    | invalid JSON or field validation errors (`{ok:false, errors:[{field,reason}]}`) |
 | 403    | Turnstile verification failed                                                   |
 | 404    | any other path/method                                                           |
+| 500    | lead neither logged nor mailed, or dry-run mail outside the test env            |
 
 **Order matters:** Turnstile is checked before validation, and both before any
 side effect. A request with a bad token produces **no KV write and no email** —
@@ -62,7 +64,8 @@ files flag it).
 ## Where submissions go
 
 1. **KV `FORM_LOG`** — audit entry `{id, submitted_at, remoteip, user_agent, submission}`,
-   1-year TTL. Written before email so nothing is lost if Brevo is down.
+   1-year TTL. Written before email so nothing is lost if Brevo is down; if the write
+   itself fails, the email still goes out.
    Inspect: `npx wrangler kv key list --binding FORM_LOG` / `... key get <id>`.
 2. **Email via Brevo** — plain-text + HTML to `NOTIFY_TO` from `NOTIFY_FROM`.
 
@@ -75,31 +78,42 @@ local dev.
 
 ## Deploy path
 
-Push to `main` → `.github/workflows/deploy.yml` → `npm ci` → `npx tsc --noEmit`
-→ `wrangler deploy` (CF API token from repo secrets). No staging; main is production.
+Push to `main` → `.github/workflows/deploy.yml`, one job, in this order:
+
+1. Type-check, then deploy the **test Worker** (`gr8gray-forms-test`) and run a full submission against it.
+2. `wrangler versions upload`: the production build exists but takes no traffic.
+3. Contract checks against that version's preview URL. Preview URLs use the production KV and secrets,
+   so only the side-effect-free specs run here.
+4. Promote the same version to 100%.
+5. Confirm `https://forms.gr8gray.dev` answers with this commit in `x-gr8gray-version`.
+
+To roll back: `npx wrangler versions deploy <previous version id>@100%`.
+
+## Test environment
+
+`[env.test]` in wrangler.toml is a separate Worker with its own KV namespace. With
+`MAIL_MODE = "dry-run"` it does everything except send: a 200 also carries
+`{dryRun: true, mail: {to, subject}}`. All its values are public dummies, and it also accepts
+`https://*.gr8gray-site.pages.dev` origins so site previews can submit to it.
+
+Dry-run anywhere else answers 500 `misconfigured`: in production it would accept leads and drop the mail.
+Its workers.dev address is kept out of the repo (CI secret `WORKERS_SUBDOMAIN`). Anyone who finds it can write to
+the test KV and use up the account's shared KV write limit, which is why a failed log write never stops a lead's email.
 
 ## Testing safely
 
-**Every accepted POST emails Eric a real lead.** There is no health endpoint,
-so full E2E of the happy path against production is **deliberately deferred**:
-it cannot run without either generating a fake lead notification or defeating
-Turnstile, and Turnstile existing to be undefeatable is the point.
+**Every accepted POST to production emails Eric a real lead**, so production only ever gets
+side-effect-free checks. Playwright projects:
 
-What `e2e/worker-contract.spec.ts` covers instead — all side-effect-free by
-construction (they exit before the KV/email code paths):
+| project    | runs against                      | covers                                                                 |
+| ---------- | --------------------------------- | ---------------------------------------------------------------------- |
+| `handler`  | the code in-process, fake env     | dry-run guard, preview origins, KV and mail failures                   |
+| `contract` | any Worker, production by default | preflight, routing, rejected Turnstile token, bad JSON, version header |
+| `happy`    | the test env only                 | a full accepted submission                                             |
 
-- OPTIONS preflight returns 204 with the expected CORS headers
-- Unknown paths 404 (worker is up and routing)
-- POST with a garbage Turnstile token → 403 (the anti-spam guard actually guards)
-
-Run: `npx playwright test` (API-request tests, no browser download needed).
-`FORMS_BASE_URL` overrides the default `https://forms.gr8gray.dev`.
-CI: `.github/workflows/e2e.yml`, manual dispatch + Mondays 14:00 UTC.
-
-Happy-path testing belongs in local dev: `npx wrangler dev` with dev secrets,
-site pointed at `http://localhost:8787` via `PUBLIC_FORMS_ORIGIN`, and the
-Turnstile test keypair (site `1x00000000000000000000AA` /
-secret `1x0000000000000000000000000000000AA`) which always passes.
+- `npm run test:local` starts both configs with `wrangler dev` and runs everything (also in CI on each PR).
+- `npx playwright test` runs `handler` plus `contract` against production. `FORMS_BASE_URL` overrides the target.
+- `.github/workflows/e2e.yml` runs that weekly, Mondays 14:00 UTC.
 
 ## Known traps
 

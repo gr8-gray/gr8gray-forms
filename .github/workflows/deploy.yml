@@ -1,20 +1,67 @@
 name: Deploy Worker
+# test Worker + full submission -> upload a version -> check its preview URL ->
+# promote that same version -> confirm production serves this commit.
+# A failure at any step leaves production on the version it already had, except
+# the last one, which only reports.
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time, in order; never cancel one halfway.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # A secret only so that logs mask it.
+      WORKERS_SUBDOMAIN: ${{ secrets.WORKERS_SUBDOMAIN }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with: { node-version: "20", cache: "npm" }
+        with: { node-version: "22", cache: "npm" }
       - run: npm ci
       - name: Type-check
         run: npx tsc --noEmit
-      - name: Deploy
-        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3.15.0
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Deploy the test Worker
+        run: npx wrangler deploy --env test --var "GIT_SHA:$GITHUB_SHA"
+      - name: Full submission against the test Worker
+        env:
+          FORMS_HAPPY_BASE_URL: https://gr8gray-forms-test.${{ secrets.WORKERS_SUBDOMAIN }}.workers.dev
+          EXPECT_VERSION: ${{ github.sha }}
+        run: |
+          .github/scripts/wait-for-version.sh "$FORMS_HAPPY_BASE_URL" "$GITHUB_SHA"
+          npx playwright test --project=handler --project=happy
+
+      - name: Upload the production version (not live yet)
+        id: upload
+        env:
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler.ndjson
+        run: |
+          npx wrangler versions upload --tag "${GITHUB_SHA::7}" --var "GIT_SHA:$GITHUB_SHA"
+          field() { jq -re "select(.type == \"version-upload\") | .$1" "$WRANGLER_OUTPUT_FILE_PATH"; }
+          id=$(field version_id)
+          url=$(field preview_url)
+          echo "VERSION_ID=$id" >> "$GITHUB_ENV"
+          echo "PREVIEW_URL=$url" >> "$GITHUB_ENV"
+      - name: Contract checks against the preview URL
+        env:
+          EXPECT_VERSION: ${{ github.sha }}
+        run: |
+          .github/scripts/wait-for-version.sh "$PREVIEW_URL" "$GITHUB_SHA"
+          FORMS_BASE_URL="$PREVIEW_URL" npx playwright test --project=contract
+
+      - name: Promote that version to production
+        run: npx wrangler versions deploy "$VERSION_ID@100%" -y
+      - name: Production serves this commit
+        run: .github/scripts/wait-for-version.sh https://forms.gr8gray.dev "$GITHUB_SHA"
