@@ -1,6 +1,9 @@
 name = "gr8gray-forms"
 main = "src/index.ts"
 compatibility_date = "2026-05-01"
+# Version preview URLs let the deploy workflow test a version before promoting it.
+workers_dev = true
+preview_urls = true
 
 # forms.gr8gray.dev custom domain: ATTACHED 2026-07-28 via a one-time routes block
 # ({ pattern = "forms.gr8gray.dev", custom_domain = true }) — the attachment is
@@ -24,3 +27,25 @@ id = "bd6e1c49ae0b43b2b48e98372c121ee4"
 #   TURNSTILE_SECRET_KEY  Cloudflare Turnstile server-side key
 #   NOTIFY_TO             email address to forward submissions to
 #   NOTIFY_FROM           sender address (must be on verified Brevo domain)
+
+[vars]
+ENV_NAME = "prod"
+
+# Test environment: a separate Worker (gr8gray-forms-test) with its own KV. It
+# answers with the mail it would have sent and never sends one, so every value
+# below is a public dummy. The Turnstile secret is Cloudflare's published
+# always-passes test key. MAIL_MODE may be set only here (GK-NO-PROD-DRYRUN).
+[env.test]
+name = "gr8gray-forms-test"
+
+[[env.test.kv_namespaces]]
+binding = "FORM_LOG"
+id = "def414f925ca4eb39299f8268e276864"
+
+[env.test.vars]
+ENV_NAME = "test"
+MAIL_MODE = "dry-run"
+TURNSTILE_SECRET_KEY = "1x0000000000000000000000000000000AA"
+BREVO_API_KEY = "dummy"
+NOTIFY_TO = "notify@example.com"
+NOTIFY_FROM = "forms@example.com"

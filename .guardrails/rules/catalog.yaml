@@ -88,3 +88,27 @@
   applies_to: [base]
   message: "Run npx biome check --write . and fix by hand what it cannot fix"
   enforced_by: Biome
+- id: GK-E2E-GATE
+  title: E2E tests pass on a preview before production is updated
+  source: web-build mistakes ledger
+  mechanism: ci-check
+  applies_to: [astro, worker]
+  message: "Fix the failing E2E test or the code. Never deploy to production from a job that does not need the preview E2E job"
+  enforced_by: the deploy workflow (production job needs the preview E2E job)
+  opt_in: true
+- id: GK-E2E-HAPPY
+  title: A successful form submit is tested end to end
+  source: web-build mistakes ledger
+  mechanism: test
+  applies_to: [astro, worker]
+  message: "Fix the submit path so the happy-path E2E test passes against the test environment"
+  enforced_by: the happy-path E2E test against the test environment
+  opt_in: true
+- id: GK-DEPLOYED-SHA
+  title: Production serves the commit that was just deployed
+  source: web-build mistakes ledger
+  mechanism: ci-check
+  applies_to: [astro, worker]
+  message: "Production does not serve this commit. Check the deploy job and redeploy; do not treat the deploy as done"
+  enforced_by: the deploy workflow (compares the live version stamp with the commit SHA)
+  opt_in: true

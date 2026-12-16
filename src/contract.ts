@@ -52,6 +52,8 @@ export const TEASER_CONTRACT = {
     badRequest: 400,
     turnstileRejected: 403,
     notFound: 404,
+    /** Dry-run mail outside the test env, or a lead neither logged nor mailed. */
+    serverError: 500,
   },
 } as const;
 
@@ -67,6 +69,10 @@ export const ORIGIN_ALLOWLIST = [
   "https://www.gr8gray.dev",
   "http://localhost:4321",
 ] as const;
+
+/** Preview deployments of the site. Honoured only when ENV_NAME is "test". */
+export const TEST_ORIGIN_PATTERN =
+  /^https:\/\/[a-z0-9-]+\.gr8gray-site\.pages\.dev$/;
 
 export type DeadlineValue = (typeof TEASER_CONTRACT.enums.deadline)[number];
 export type BudgetValue = (typeof TEASER_CONTRACT.enums.budget)[number];

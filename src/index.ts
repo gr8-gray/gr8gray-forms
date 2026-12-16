@@ -17,6 +17,7 @@ import {
   type DeadlineValue,
   ORIGIN_ALLOWLIST,
   TEASER_CONTRACT,
+  TEST_ORIGIN_PATTERN,
 } from "./contract";
 
 export interface Env {
@@ -25,6 +26,11 @@ export interface Env {
   TURNSTILE_SECRET_KEY: string;
   NOTIFY_TO: string;
   NOTIFY_FROM: string;
+  /** "dry-run" answers with the mail instead of sending it; refused outside the test env. */
+  MAIL_MODE?: "live" | "dry-run";
+  ENV_NAME?: "prod" | "test";
+  /** Commit this build came from; set by the deploy workflow. */
+  GIT_SHA?: string;
 }
 
 const STATUS = TEASER_CONTRACT.status;
@@ -42,11 +48,18 @@ type TeaserSubmission = {
 
 const ALLOWED_ORIGINS: ReadonlySet<string> = new Set(ORIGIN_ALLOWLIST);
 
-function corsHeaders(origin: string | null): Record<string, string> {
+function isAllowedOrigin(origin: string, env: Env): boolean {
+  return (
+    ALLOWED_ORIGINS.has(origin) ||
+    (env.ENV_NAME === "test" && TEST_ORIGIN_PATTERN.test(origin))
+  );
+}
+
+function corsHeaders(origin: string | null, env: Env): Record<string, string> {
   // Unknown/missing Origin still gets a valid header (the canonical site) so
   // the response is never CORS-malformed; the browser enforces the mismatch.
   const allowed =
-    origin && ALLOWED_ORIGINS.has(origin) ? origin : CANONICAL_SITE_ORIGIN;
+    origin && isAllowedOrigin(origin, env) ? origin : CANONICAL_SITE_ORIGIN;
   return {
     "Access-Control-Allow-Origin": allowed,
     "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -129,7 +142,7 @@ async function sendEmail(
   env: Env,
   submission: TeaserSubmission,
   meta: { id: string; remoteip: string | null; userAgent: string | null },
-): Promise<void> {
+): Promise<{ to: string; subject: string }> {
   const lines = [
     `New gr8gray.dev teaser submission`,
     `ID: ${meta.id}`,
@@ -144,6 +157,11 @@ async function sendEmail(
     `Examples: ${submission.examples}`,
   ];
   const text = lines.join("\n");
+  const mail = {
+    to: env.NOTIFY_TO,
+    subject: `[gr8gray.dev] ${submission.one_liner.slice(0, 60)}`,
+  };
+  if (env.MAIL_MODE === "dry-run") return mail;
 
   const r = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
@@ -154,8 +172,8 @@ async function sendEmail(
     },
     body: JSON.stringify({
       sender: { email: env.NOTIFY_FROM, name: "gr8gray.dev" },
-      to: [{ email: env.NOTIFY_TO }],
-      subject: `[gr8gray.dev] ${submission.one_liner.slice(0, 60)}`,
+      to: [{ email: mail.to }],
+      subject: mail.subject,
       htmlContent: `<pre>${text.replace(/[&<>]/g, (c) =>
         c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;",
       )}</pre>`,
@@ -167,6 +185,123 @@ async function sendEmail(
     const body = await r.text();
     throw new Error(`Brevo ${r.status}: ${body}`);
   }
+  return mail;
+}
+
+async function handle(request: Request, env: Env): Promise<Response> {
+  const origin = request.headers.get("Origin");
+  const cors = corsHeaders(origin, env);
+
+  // A dry run in production would accept leads and silently drop the mail.
+  if (env.MAIL_MODE === "dry-run" && env.ENV_NAME !== "test") {
+    return Response.json(
+      { ok: false, error: "misconfigured" },
+      { status: STATUS.serverError, headers: cors },
+    );
+  }
+
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: STATUS.preflight, headers: cors });
+  }
+
+  const url = new URL(request.url);
+  if (url.pathname !== TEASER_CONTRACT.path || request.method !== "POST") {
+    return new Response("not found", {
+      status: STATUS.notFound,
+      headers: cors,
+    });
+  }
+
+  let payload: Record<string, unknown>;
+  try {
+    payload = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return Response.json(
+      { ok: false, error: "invalid json" },
+      { status: STATUS.badRequest, headers: cors },
+    );
+  }
+
+  const token =
+    (payload[TEASER_CONTRACT.turnstileTokenField] as string | undefined) ?? "";
+  const remoteip = request.headers.get("CF-Connecting-IP");
+
+  const turnstileOk = await verifyTurnstile(
+    token,
+    env.TURNSTILE_SECRET_KEY,
+    remoteip,
+  );
+  if (!turnstileOk) {
+    return Response.json(
+      { ok: false, error: "turnstile failed" },
+      { status: STATUS.turnstileRejected, headers: cors },
+    );
+  }
+
+  const validation = validate(payload);
+  if (!validation.ok) {
+    return Response.json(
+      { ok: false, errors: validation.errors },
+      { status: STATUS.badRequest, headers: cors },
+    );
+  }
+
+  const submittedAt = new Date().toISOString();
+  const id = `${submittedAt}-${crypto.randomUUID().slice(0, 8)}`;
+
+  const auditEntry = {
+    id,
+    submitted_at: submittedAt,
+    remoteip,
+    user_agent: request.headers.get("User-Agent"),
+    submission: validation.data,
+  };
+
+  // KV write happens BEFORE the email so the lead survives a Brevo outage.
+  // 1-year TTL (documented in docs/ARCHITECTURE.md "Where submissions go" — keep in sync).
+  // A failed write (an outage, the daily write limit) must not cost the email.
+  let logged = true;
+  try {
+    await env.FORM_LOG.put(id, JSON.stringify(auditEntry), {
+      expirationTtl: 60 * 60 * 24 * 365, // 1 year
+    });
+  } catch (err) {
+    logged = false;
+    console.error("audit log write failed", err);
+  }
+
+  let mail: Awaited<ReturnType<typeof sendEmail>>;
+  try {
+    mail = await sendEmail(env, validation.data, {
+      id,
+      remoteip,
+      userAgent: request.headers.get("User-Agent"),
+    });
+  } catch (err) {
+    // Submission is in KV even if email fails — Eric can pull from there.
+    console.error("email send failed", err);
+    if (!logged) {
+      // Nothing kept the lead, so the site must tell the visitor to email instead.
+      return Response.json(
+        { ok: false, error: "submission could not be saved" },
+        { status: STATUS.serverError, headers: cors },
+      );
+    }
+    return Response.json(
+      {
+        ok: true,
+        warning: "submission saved but email delivery failed; will retry",
+      },
+      { status: STATUS.savedButEmailFailed, headers: cors },
+    );
+  }
+
+  return Response.json(
+    env.MAIL_MODE === "dry-run"
+      ? { ok: true, id, dryRun: true, mail }
+      : { ok: true, id },
+    { status: STATUS.ok, headers: cors },
+  );
 }
 
 export default {
@@ -175,94 +310,8 @@ export default {
     env: Env,
     _ctx: ExecutionContext,
   ): Promise<Response> {
-    const origin = request.headers.get("Origin");
-    const cors = corsHeaders(origin);
-
-    if (request.method === "OPTIONS") {
-      return new Response(null, { status: STATUS.preflight, headers: cors });
-    }
-
-    const url = new URL(request.url);
-    if (url.pathname !== TEASER_CONTRACT.path || request.method !== "POST") {
-      return new Response("not found", {
-        status: STATUS.notFound,
-        headers: cors,
-      });
-    }
-
-    let payload: Record<string, unknown>;
-    try {
-      payload = (await request.json()) as Record<string, unknown>;
-    } catch {
-      return Response.json(
-        { ok: false, error: "invalid json" },
-        { status: STATUS.badRequest, headers: cors },
-      );
-    }
-
-    const token =
-      (payload[TEASER_CONTRACT.turnstileTokenField] as string | undefined) ??
-      "";
-    const remoteip = request.headers.get("CF-Connecting-IP");
-
-    const turnstileOk = await verifyTurnstile(
-      token,
-      env.TURNSTILE_SECRET_KEY,
-      remoteip,
-    );
-    if (!turnstileOk) {
-      return Response.json(
-        { ok: false, error: "turnstile failed" },
-        { status: STATUS.turnstileRejected, headers: cors },
-      );
-    }
-
-    const validation = validate(payload);
-    if (!validation.ok) {
-      return Response.json(
-        { ok: false, errors: validation.errors },
-        { status: STATUS.badRequest, headers: cors },
-      );
-    }
-
-    const submittedAt = new Date().toISOString();
-    const id = `${submittedAt}-${crypto.randomUUID().slice(0, 8)}`;
-
-    const auditEntry = {
-      id,
-      submitted_at: submittedAt,
-      remoteip,
-      user_agent: request.headers.get("User-Agent"),
-      submission: validation.data,
-    };
-
-    // KV write happens BEFORE the email so the lead survives a Brevo outage.
-    // 1-year TTL (documented in docs/ARCHITECTURE.md "Where submissions go" — keep in sync).
-    await env.FORM_LOG.put(id, JSON.stringify(auditEntry), {
-      expirationTtl: 60 * 60 * 24 * 365, // 1 year
-    });
-
-    try {
-      await sendEmail(env, validation.data, {
-        id,
-        remoteip,
-        userAgent: request.headers.get("User-Agent"),
-      });
-    } catch (err) {
-      // Submission is logged to KV even if email fails — Eric can pull from there.
-      console.error("email send failed", err);
-      return Response.json(
-        {
-          ok: true,
-          warning: "submission saved but email delivery failed; will retry",
-        },
-        { status: STATUS.savedButEmailFailed, headers: cors },
-      );
-    }
-
-    return Response.json(
-      { ok: true, id },
-      { status: STATUS.ok, headers: cors },
-    );
+    const response = await handle(request, env);
+    response.headers.set("x-gr8gray-version", env.GIT_SHA ?? "unversioned");
+    return response;
   },
 } satisfies ExportedHandler<Env>;

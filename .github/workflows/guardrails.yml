@@ -21,12 +21,22 @@ jobs:
         with:
           node-version: 20
           cache: npm
-      - run: npm ci
+      - id: install
+        run: npm ci
+      # Each check runs even when an earlier one failed, so one run reports everything.
       - name: Guardrails checks
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node .guardrails/bin/kit.mjs check .
       - name: Biome
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npx --no-install biome ci .
       - name: actionlint
-        uses: docker://rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 # 1.7.12
-        with:
-          args: -color
+        if: ${{ !cancelled() }}
+        env:
+          VERSION: 1.7.12
+          SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o "$RUNNER_TEMP/actionlint.tar.gz" "https://github.com/rhysd/actionlint/releases/download/v${VERSION}/actionlint_${VERSION}_linux_amd64.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -color
