@@ -10,6 +10,8 @@ log it, email Eric. Live at **https://forms.gr8gray.dev**.
 src/contract.ts    SINGLE SOURCE for the request/response contract: field names,
                    max lengths, enums, statuses, CORS allowlist. The worker half of
                    the cross-repo lockstep with gr8gray-site/src/lib/teaserContract.ts.
+src/quote/         Quote forms on contractor sites. Separate from the teaser: see "Quote requests"
+src/upstream.ts    The calls to Turnstile and Brevo, shared by both forms
 src/index.ts       The worker: CORS, Turnstile verify, schema validation,
                    KV audit write, Brevo email. Reads all contract values from
                    src/contract.ts — no literals. Read it top to bottom.
@@ -22,7 +24,7 @@ e2e/               Specs (see "Testing safely")
 
 ## Request contract
 
-Only `POST /teaser` exists (plus its `OPTIONS` preflight). Everything else is 404.
+This section covers `POST /teaser` and its `OPTIONS` preflight. `/quote` has its own section below; everything else is 404.
 Everything in this section is defined once in `src/contract.ts` (`TEASER_CONTRACT`)
 and read from there by `validate()` — the tables below are documentation, the
 code is the source.
@@ -75,15 +77,51 @@ files flag it).
    Inspect: `npx wrangler kv key list --binding FORM_LOG` / `... key get <id>`.
 2. **Email via Brevo** — plain-text + HTML to `NOTIFY_TO` from `NOTIFY_FROM`.
 3. **If the email fails** — the same entry is also stored under `retry:<id>`. A cron trigger runs every
-   15 minutes, sends up to 40 waiting leads (marked "Delayed:") and deletes each `retry:` key once sent.
+   15 minutes, sends up to 20 waiting leads (marked "Delayed:") and deletes each `retry:` key once sent.
    A run that leaves any lead unsent throws, so it shows as failed under the Worker's cron events. Nothing
    pushes an alert. See what is waiting: `npx wrangler kv key list --binding FORM_LOG --prefix retry:`.
    A lead can arrive twice if the send works and the delete does not.
 
+## Quote requests
+
+`POST /quote` takes quote requests from contractor sites built with the contractor-site-kit repo and emails
+each one to that contractor. `index.ts` only hands the path over; everything else is in `src/quote/`:
+
+```
+contract.ts, trades.ts   LOCKSTEP COPIES of the kit's quoteContract.ts and trades.ts. Change both repos together.
+clients.ts               which sites are served. CLIENTS is production and is empty until the first real client.
+                         TEST_CLIENTS holds the sample and is used only when ENV_NAME is "test".
+mail.ts                  the email to the contractor and the warning to the operator, both plain text
+handle.ts                the request and the retries
+```
+
+**Order:** origin → `QUOTE_CLIENTS` entry → JSON → Turnstile → validation → store and email at the same time.
+
+| status | meaning                                                                                                   |
+| ------ | --------------------------------------------------------------------------------------------------------- |
+| 200    | emailed to the contractor                                                                                 |
+| 202    | the email failed; queued and retried every 15 minutes                                                     |
+| 400    | bad JSON, over 20,000 characters, or invalid fields (`{ok:false, errors:[{field,reason}]}`)               |
+| 403    | the origin is no client's (no CORS header either), or the spam check failed                               |
+| 500    | neither mailed nor queued, no complete `QUOTE_CLIENTS` entry for this client, or Turnstile is unreachable |
+
+- **The origin picks the client**, and the `client` field must match it, so one site cannot send as another.
+- **`QUOTE_CLIENTS`** is one secret with every client's destination address and Turnstile secret, as JSON keyed
+  by slug. The repo is public, so neither belongs in `clients.ts`.
+- **Storage:** `quote:<slug>:<id>` in `FORM_LOG`, 90 days. A failed email is also stored under `quote-retry:<id>`.
+  To see what is waiting: `npx wrangler kv key list --binding FORM_LOG --prefix quote-retry:`.
+- **Retries** share the teaser's cron run, and each kind runs even if the other fails. The free plan allows 50
+  outside requests per run: up to 20 for the teaser and 28 for quotes.
+- **Warning:** the first time a retry fails, `NOTIFY_TO` gets one email naming the client and request id and
+  nothing the visitor typed. It goes through Brevo too, so in a full Brevo outage it arrives only afterwards.
+- From the retry after that warning on, the visitor's address is no longer used as reply-to, in case Brevo refuses it.
+- **Suspected spam** (the hidden field was filled in) is delivered with `[Possible spam]` in the subject.
+- **Not built:** the kit's "got it" email to the customer and its AI-drafted notes.
+
 ## Secrets (never in the repo)
 
 Set with `npx wrangler secret put <NAME>`: `BREVO_API_KEY`,
-`TURNSTILE_SECRET_KEY`, `NOTIFY_TO`, `NOTIFY_FROM`. The KV namespace id in
+`TURNSTILE_SECRET_KEY`, `NOTIFY_TO`, `NOTIFY_FROM`, and `QUOTE_CLIENTS` once there is a client. The KV namespace id in
 wrangler.toml is a binding id, not a credential. See `.dev.vars.example` for
 local dev.
 
@@ -119,7 +157,7 @@ side-effect-free checks. Playwright projects:
 
 | project    | runs against                      | covers                                                                 |
 | ---------- | --------------------------------- | ---------------------------------------------------------------------- |
-| `handler`  | the code in-process, fake env     | dry-run guard, preview origins, KV and mail failures                   |
+| `handler`  | the code in-process, fake env     | dry-run guard, preview origins, KV and mail failures, retries          |
 | `contract` | any Worker, production by default | preflight, routing, rejected Turnstile token, bad JSON, version header |
 | `happy`    | the test env only                 | a full accepted submission                                             |
 

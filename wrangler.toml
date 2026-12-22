@@ -32,6 +32,10 @@ id = "bd6e1c49ae0b43b2b48e98372c121ee4"
 #   TURNSTILE_SECRET_KEY  Cloudflare Turnstile server-side key
 #   NOTIFY_TO             email address to forward submissions to
 #   NOTIFY_FROM           sender address (must be on verified Brevo domain)
+#   QUOTE_CLIENTS         one JSON object for every client in src/quote/clients.ts:
+#                         {"<slug>":{"to":"<their inbox>","turnstileSecret":"<their widget's key>"}}
+#                         `secret put` replaces the whole value, so keep all clients in it.
+#                         A client missing from it gets a 500 on every request.
 
 [vars]
 ENV_NAME = "prod"
@@ -58,3 +62,4 @@ TURNSTILE_SECRET_KEY = "1x0000000000000000000000000000000AA"
 BREVO_API_KEY = "dummy"
 NOTIFY_TO = "notify@example.com"
 NOTIFY_FROM = "forms@example.com"
+QUOTE_CLIENTS = '{"sample-fence":{"to":"sample-fence@example.com","turnstileSecret":"1x0000000000000000000000000000000AA"}}'
