@@ -5,3 +5,5 @@ BREVO_API_KEY=
 TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 NOTIFY_TO=
 NOTIFY_FROM=
+# Only for `wrangler dev` without `--env test`; the test env has its own dummy.
+QUOTE_CLIENTS='{"sample-fence":{"to":"sample-fence@example.com","turnstileSecret":"1x0000000000000000000000000000000AA"}}'

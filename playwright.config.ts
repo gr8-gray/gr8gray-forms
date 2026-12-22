@@ -22,10 +22,17 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
   projects: [
-    { name: "handler", testMatch: "handler.spec.ts" },
+    {
+      name: "handler",
+      testMatch: ["handler.spec.ts", "quote-handler.spec.ts"],
+    },
     {
       name: "contract",
-      testMatch: ["worker-contract.spec.ts", "version.spec.ts"],
+      testMatch: [
+        "worker-contract.spec.ts",
+        "quote-contract.spec.ts",
+        "version.spec.ts",
+      ],
       use: {
         baseURL: local
           ? "http://localhost:8787"
@@ -36,7 +43,11 @@ export default defineConfig({
       ? [
           {
             name: "happy",
-            testMatch: ["happy-path.spec.ts", "version.spec.ts"],
+            testMatch: [
+              "happy-path.spec.ts",
+              "quote-happy-path.spec.ts",
+              "version.spec.ts",
+            ],
             use: { baseURL: happyBase },
           },
         ]

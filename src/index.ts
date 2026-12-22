@@ -6,6 +6,8 @@
  *
  * Phase A scope only — no Claude API integration, no SOW generation.
  *
+ * Quote forms on contractor sites (/quote) are separate: src/quote/handle.ts.
+ *
  * The request/response contract (field names, max lengths, enums, statuses)
  * is single-sourced in src/contract.ts — the cross-repo lockstep half of
  * gr8gray-site's src/lib/teaserContract.ts. Read its header before editing.
@@ -20,6 +22,9 @@ import {
   TEASER_CONTRACT,
   TEST_ORIGIN_PATTERN,
 } from "./contract";
+import { QUOTE_PATH } from "./quote/contract";
+import { handleQuote, retryQuotes } from "./quote/handle";
+import { sendBrevo, verifyTurnstile } from "./upstream";
 
 export interface Env {
   FORM_LOG: KVNamespace;
@@ -32,10 +37,13 @@ export interface Env {
   ENV_NAME?: "prod" | "test";
   /** Commit this build came from; set by the deploy workflow. */
   GIT_SHA?: string;
+  /** JSON: `{ "<slug>": { "to": "<address>", "turnstileSecret": "<key>" } }`. See src/quote/. */
+  QUOTE_CLIENTS?: string;
 }
 
-/** Each retry is an outside request, and the free plan allows 50 per run. */
-const RETRIES_PER_RUN = 40;
+/** Each retry is an outside request. The free plan allows 50 per run, and the
+ * quote retries use up to 28 of them (src/quote/handle.ts). */
+const RETRIES_PER_RUN = 20;
 const LEAD_TTL_SECONDS = 60 * 60 * 24 * 365; // 1 year
 
 type AuditEntry = {
@@ -159,23 +167,6 @@ function validate(payload: Record<string, unknown>):
   return { ok: true, data };
 }
 
-async function verifyTurnstile(
-  token: string,
-  secret: string,
-  remoteip: string | null,
-): Promise<boolean> {
-  if (!token) return false;
-  const body = new URLSearchParams({ secret, response: token });
-  if (remoteip) body.set("remoteip", remoteip);
-  const r = await fetch(
-    "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-    { method: "POST", body },
-  );
-  if (!r.ok) return false;
-  const result = (await r.json()) as { success?: boolean };
-  return result.success === true;
-}
-
 async function sendEmail(
   env: Env,
   submission: TeaserSubmission,
@@ -210,28 +201,15 @@ async function sendEmail(
   };
   if (env.MAIL_MODE === "dry-run") return mail;
 
-  const r = await fetch("https://api.brevo.com/v3/smtp/email", {
-    method: "POST",
-    headers: {
-      "api-key": env.BREVO_API_KEY,
-      accept: "application/json",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      sender: { email: env.NOTIFY_FROM, name: "gr8gray.dev" },
-      to: [{ email: mail.to }],
-      subject: mail.subject,
-      htmlContent: `<pre>${text.replace(/[&<>]/g, (c) =>
-        c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;",
-      )}</pre>`,
-      textContent: text,
-    }),
+  await sendBrevo(env.BREVO_API_KEY, {
+    sender: { email: env.NOTIFY_FROM, name: "gr8gray.dev" },
+    to: [{ email: mail.to }],
+    subject: mail.subject,
+    htmlContent: `<pre>${text.replace(/[&<>]/g, (c) =>
+      c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;",
+    )}</pre>`,
+    textContent: text,
   });
-
-  if (r.status !== 201) {
-    const body = await r.text();
-    throw new Error(`Brevo ${r.status}: ${body}`);
-  }
   return mail;
 }
 
@@ -391,7 +369,10 @@ export default {
     env: Env,
     _ctx: ExecutionContext,
   ): Promise<Response> {
-    const response = await handle(request, env);
+    const response =
+      new URL(request.url).pathname === QUOTE_PATH
+        ? await handleQuote(request, env)
+        : await handle(request, env);
     response.headers.set("x-gr8gray-version", env.GIT_SHA ?? "unversioned");
     return response;
   },
@@ -400,6 +381,14 @@ export default {
     env: Env,
     _ctx: ExecutionContext,
   ): Promise<void> {
-    await retryFailedMail(env);
+    // Both always run: a stuck teaser lead must not hold up quote requests.
+    const runs = await Promise.allSettled([
+      retryFailedMail(env),
+      retryQuotes(env),
+    ]);
+    const errors = runs.flatMap((r) =>
+      r.status === "rejected" ? [String(r.reason)] : [],
+    );
+    if (errors.length > 0) throw new Error(errors.join("; "));
   },
 } satisfies ExportedHandler<Env>;
