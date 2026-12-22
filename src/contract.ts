@@ -65,7 +65,7 @@ export const TEASER_CONTRACT = {
     badRequest: 400,
     turnstileRejected: 403,
     notFound: 404,
-    /** Dry-run mail outside the test env, or a lead neither logged nor mailed. */
+    /** Dry-run mail outside the test env, or a lead neither mailed nor queued for retry. */
     serverError: 500,
   },
 } as const;
@@ -86,6 +86,11 @@ export const ORIGIN_ALLOWLIST = [
 /** Preview deployments of the site. Honoured only when ENV_NAME is "test". */
 export const TEST_ORIGIN_PATTERN =
   /^https:\/\/[a-z0-9-]+\.gr8gray-site\.pages\.dev$/;
+
+/** KV keys of leads whose email failed; the scheduled run sends and deletes them.
+ * Not part of the site contract. It is here because the Workers runtime refuses
+ * a main module that exports anything but handlers. */
+export const RETRY_PREFIX = "retry:";
 
 export type DeadlineValue = (typeof TEASER_CONTRACT.enums.deadline)[number];
 export type BudgetValue = (typeof TEASER_CONTRACT.enums.budget)[number];

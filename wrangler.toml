@@ -15,6 +15,11 @@ preview_urls = true
 # (or permanently upgrade the CI token with Zone > Workers Routes for gr8gray.dev
 # and keep the block — the config-as-code ideal).
 
+# Sends leads whose email failed (retryFailedMail in src/index.ts). `versions deploy`
+# ignores this block; the deploy workflow applies it with `wrangler triggers deploy`.
+[triggers]
+crons = ["*/15 * * * *"]
+
 # Bind the audit-log KV namespace before deploy:
 #   npx wrangler kv namespace create FORM_LOG
 # Paste the returned id below.
@@ -37,6 +42,10 @@ ENV_NAME = "prod"
 # always-passes test key. MAIL_MODE may be set only here (GK-NO-PROD-DRYRUN).
 [env.test]
 name = "gr8gray-forms-test"
+
+# The test env never sends mail, so nothing ever waits for a retry.
+[env.test.triggers]
+crons = []
 
 [[env.test.kv_namespaces]]
 binding = "FORM_LOG"
