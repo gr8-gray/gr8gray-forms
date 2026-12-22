@@ -51,11 +51,11 @@ The log and the email always hold the contact as one string, `name_email`.
 | ------ | ------------------------------------------------------------------------------- |
 | 204    | OPTIONS preflight                                                               |
 | 200    | accepted — `{ok:true, id}`; email sent, KV logged unless the write failed       |
-| 202    | accepted — KV logged but Brevo email failed (pull the lead from KV)             |
+| 202    | accepted — email failed; queued, retried every 15 minutes                       |
 | 400    | invalid JSON or field validation errors (`{ok:false, errors:[{field,reason}]}`) |
 | 403    | Turnstile verification failed                                                   |
 | 404    | any other path/method                                                           |
-| 500    | lead neither logged nor mailed, or dry-run mail outside the test env            |
+| 500    | lead neither mailed nor queued, or dry-run mail outside the test env            |
 
 **Order matters:** Turnstile is checked before validation, and both before any
 side effect. A request with a bad token produces **no KV write and no email** —
@@ -74,6 +74,11 @@ files flag it).
    itself fails, the email still goes out.
    Inspect: `npx wrangler kv key list --binding FORM_LOG` / `... key get <id>`.
 2. **Email via Brevo** — plain-text + HTML to `NOTIFY_TO` from `NOTIFY_FROM`.
+3. **If the email fails** — the same entry is also stored under `retry:<id>`. A cron trigger runs every
+   15 minutes, sends up to 40 waiting leads (marked "Delayed:") and deletes each `retry:` key once sent.
+   A run that leaves any lead unsent throws, so it shows as failed under the Worker's cron events. Nothing
+   pushes an alert. See what is waiting: `npx wrangler kv key list --binding FORM_LOG --prefix retry:`.
+   A lead can arrive twice if the send works and the delete does not.
 
 ## Secrets (never in the repo)
 
@@ -91,7 +96,8 @@ Push to `main` → `.github/workflows/deploy.yml`, one job, in this order:
 3. Contract checks against that version's preview URL. Preview URLs use the production KV and secrets,
    so only the side-effect-free specs run here.
 4. Promote the same version to 100%.
-5. Confirm `https://forms.gr8gray.dev` answers with this commit in `x-gr8gray-version`.
+5. Apply the cron schedule with `wrangler triggers deploy`. Promoting a version does not do this.
+6. Confirm `https://forms.gr8gray.dev` answers with this commit in `x-gr8gray-version`.
 
 To roll back: `npx wrangler versions deploy <previous version id>@100%`.
 
@@ -133,7 +139,7 @@ side-effect-free checks. Playwright projects:
 - "Phase A scope only": no automated SOW-draft generation yet — don't assume
   hooks for it exist.
 - Brevo success is status **201**; anything else throws and downgrades the
-  response to 202 (lead is safe in KV).
+  response to 202 (lead is queued for retry).
 - Field names/enums are mirrored in gr8gray-site: `src/lib/teaserContract.ts`
   (consumed by `Contact.astro` and its e2e suite). This repo's half is
   `src/contract.ts`. The repos cannot import each other — change both in

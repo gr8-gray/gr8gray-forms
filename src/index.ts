@@ -16,6 +16,7 @@ import {
   CANONICAL_SITE_ORIGIN,
   type DeadlineValue,
   ORIGIN_ALLOWLIST,
+  RETRY_PREFIX,
   TEASER_CONTRACT,
   TEST_ORIGIN_PATTERN,
 } from "./contract";
@@ -32,6 +33,18 @@ export interface Env {
   /** Commit this build came from; set by the deploy workflow. */
   GIT_SHA?: string;
 }
+
+/** Each retry is an outside request, and the free plan allows 50 per run. */
+const RETRIES_PER_RUN = 40;
+const LEAD_TTL_SECONDS = 60 * 60 * 24 * 365; // 1 year
+
+type AuditEntry = {
+  id: string;
+  submitted_at: string;
+  remoteip: string | null;
+  user_agent: string | null;
+  submission: TeaserSubmission;
+};
 
 const STATUS = TEASER_CONTRACT.status;
 
@@ -166,11 +179,20 @@ async function verifyTurnstile(
 async function sendEmail(
   env: Env,
   submission: TeaserSubmission,
-  meta: { id: string; remoteip: string | null; userAgent: string | null },
+  meta: {
+    id: string;
+    remoteip: string | null;
+    userAgent: string | null;
+    /** Set on a retry: when the visitor really sent it. */
+    delayedSince?: string;
+  },
 ): Promise<{ to: string; subject: string }> {
   const lines = [
     `New gr8gray.dev teaser submission`,
     `ID: ${meta.id}`,
+    ...(meta.delayedSince
+      ? [`Delayed: sent by the visitor at ${meta.delayedSince}`]
+      : []),
     `IP: ${meta.remoteip ?? "n/a"}`,
     `UA: ${meta.userAgent ?? "n/a"}`,
     ``,
@@ -211,6 +233,38 @@ async function sendEmail(
     throw new Error(`Brevo ${r.status}: ${body}`);
   }
   return mail;
+}
+
+/** Sends every waiting lead. Throws if any is still waiting, so the run shows as failed in Cloudflare. */
+async function retryFailedMail(env: Env): Promise<void> {
+  // A dry run in production would delete the waiting leads without sending them.
+  if (env.MAIL_MODE === "dry-run" && env.ENV_NAME !== "test") {
+    throw new Error("misconfigured: dry-run mail outside the test env");
+  }
+  const { keys } = await env.FORM_LOG.list({
+    prefix: RETRY_PREFIX,
+    limit: RETRIES_PER_RUN,
+  });
+  let failed = 0;
+  for (const { name } of keys) {
+    try {
+      const entry = await env.FORM_LOG.get<AuditEntry>(name, "json");
+      if (!entry) continue; // already sent: KV lists can lag behind deletes
+      await sendEmail(env, entry.submission, {
+        id: entry.id,
+        remoteip: entry.remoteip,
+        userAgent: entry.user_agent,
+        delayedSince: entry.submitted_at,
+      });
+      await env.FORM_LOG.delete(name);
+    } catch (err) {
+      failed++;
+      console.error("email retry failed", name, err);
+    }
+  }
+  if (failed > 0) {
+    throw new Error(`${failed} of ${keys.length} waiting leads not sent`);
+  }
 }
 
 async function handle(request: Request, env: Env): Promise<Response> {
@@ -274,7 +328,7 @@ async function handle(request: Request, env: Env): Promise<Response> {
   const submittedAt = new Date().toISOString();
   const id = `${submittedAt}-${crypto.randomUUID().slice(0, 8)}`;
 
-  const auditEntry = {
+  const auditEntry: AuditEntry = {
     id,
     submitted_at: submittedAt,
     remoteip,
@@ -283,15 +337,13 @@ async function handle(request: Request, env: Env): Promise<Response> {
   };
 
   // KV write happens BEFORE the email so the lead survives a Brevo outage.
-  // 1-year TTL (documented in docs/ARCHITECTURE.md "Where submissions go" — keep in sync).
+  // TTL documented in docs/ARCHITECTURE.md "Where submissions go" — keep in sync.
   // A failed write (an outage, the daily write limit) must not cost the email.
-  let logged = true;
   try {
     await env.FORM_LOG.put(id, JSON.stringify(auditEntry), {
-      expirationTtl: 60 * 60 * 24 * 365, // 1 year
+      expirationTtl: LEAD_TTL_SECONDS,
     });
   } catch (err) {
-    logged = false;
     console.error("audit log write failed", err);
   }
 
@@ -303,12 +355,16 @@ async function handle(request: Request, env: Env): Promise<Response> {
       userAgent: request.headers.get("User-Agent"),
     });
   } catch (err) {
-    // Submission is in KV even if email fails — Eric can pull from there.
     console.error("email send failed", err);
-    if (!logged) {
-      // Nothing kept the lead, so the site must tell the visitor to email instead.
+    try {
+      await env.FORM_LOG.put(RETRY_PREFIX + id, JSON.stringify(auditEntry), {
+        expirationTtl: LEAD_TTL_SECONDS,
+      });
+    } catch (queueErr) {
+      console.error("retry could not be queued", queueErr);
+      // Nothing will send this lead, so the site must tell the visitor to email instead.
       return Response.json(
-        { ok: false, error: "submission could not be saved" },
+        { ok: false, error: "submission could not be delivered" },
         { status: STATUS.serverError, headers: cors },
       );
     }
@@ -338,5 +394,12 @@ export default {
     const response = await handle(request, env);
     response.headers.set("x-gr8gray-version", env.GIT_SHA ?? "unversioned");
     return response;
+  },
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    _ctx: ExecutionContext,
+  ): Promise<void> {
+    await retryFailedMail(env);
   },
 } satisfies ExportedHandler<Env>;

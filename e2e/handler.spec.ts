@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { TEASER_CONTRACT } from "../src/contract";
+import { RETRY_PREFIX, TEASER_CONTRACT } from "../src/contract";
 import worker, { type Env } from "../src/index";
 
 // Calls the Worker's fetch() in-process with a fake env and fake upstreams:
@@ -12,6 +12,7 @@ const realFetch = globalThis.fetch;
 let mailStatus = 201;
 let mailsSent = 0;
 let logWrites = 0;
+const kv = new Map<string, string>();
 let lastLog: { submission: Record<string, unknown> } | undefined;
 let lastMail: { textContent: string } | undefined;
 
@@ -38,6 +39,7 @@ test.beforeEach(() => {
   mailStatus = 201;
   mailsSent = 0;
   logWrites = 0;
+  kv.clear();
   lastLog = undefined;
   lastMail = undefined;
   globalThis.fetch = (async (
@@ -58,14 +60,28 @@ test.afterEach(() => {
   globalThis.fetch = realFetch;
 });
 
-function env(over: Partial<Env> = {}, kvFails = false): Env {
+function env(over: Partial<Env> = {}, kvFails: boolean | "retry" = false): Env {
   return {
     FORM_LOG: {
-      put: async (_key: string, value: string) => {
-        if (kvFails) throw new Error("KV write limit exceeded");
+      put: async (key: string, value: string) => {
+        const isRetry = key.startsWith(RETRY_PREFIX);
+        if (kvFails === true || (kvFails === "retry" && isRetry)) {
+          throw new Error("KV write limit exceeded");
+        }
+        kv.set(key, value);
+        if (isRetry) return;
         logWrites++;
         lastLog = JSON.parse(value);
       },
+      get: async (key: string) => JSON.parse(kv.get(key) ?? "null"),
+      delete: async (key: string) => {
+        kv.delete(key);
+      },
+      list: async ({ prefix }: { prefix: string }) => ({
+        keys: [...kv.keys()]
+          .filter((k) => k.startsWith(prefix))
+          .map((name) => ({ name })),
+      }),
     } as unknown as KVNamespace,
     BREVO_API_KEY: "dummy",
     TURNSTILE_SECRET_KEY: "dummy",
@@ -148,6 +164,66 @@ test("a logged lead whose mail failed is 202, as before", async () => {
   const r = await call(env());
   expect(r.status).toBe(202);
   expect(logWrites).toBe(1);
+});
+
+const runSchedule = (e: Env) =>
+  worker.scheduled({} as ScheduledController, e, {} as ExecutionContext);
+const waiting = () => [...kv.keys()].filter((k) => k.startsWith(RETRY_PREFIX));
+
+test("a failed mail is sent by the next scheduled run, once", async () => {
+  mailStatus = 500;
+  await call(env());
+  expect(waiting()).toHaveLength(1);
+
+  mailStatus = 201;
+  mailsSent = 0;
+  await runSchedule(env());
+  expect(mailsSent).toBe(1);
+  expect(lastMail?.textContent).toContain(
+    "Name + email: Handler · noreply@example.com",
+  );
+  expect(lastMail?.textContent).toContain("Delayed:");
+
+  await runSchedule(env());
+  expect(mailsSent).toBe(1);
+  expect(lastLog).toBeDefined();
+});
+
+test("a lead whose retry fails keeps waiting and the run is reported as failed", async () => {
+  mailStatus = 500;
+  await call(env());
+  await expect(runSchedule(env())).rejects.toThrow("1 of 1");
+  expect(waiting()).toHaveLength(1);
+});
+
+test("one lead that keeps failing does not block the others", async () => {
+  mailStatus = 500;
+  await call(env());
+  kv.set(`${RETRY_PREFIX}0-broken`, "{}");
+  mailStatus = 201;
+  await expect(runSchedule(env())).rejects.toThrow("1 of 2");
+  expect(waiting()).toEqual([`${RETRY_PREFIX}0-broken`]);
+});
+
+test("a delivered lead is not queued", async () => {
+  await call(env());
+  expect(waiting()).toEqual([]);
+});
+
+test("a failed mail that cannot be queued is not reported as received", async () => {
+  mailStatus = 500;
+  const r = await call(env({}, "retry"));
+  expect(r.status).toBe(500);
+  expect((await r.json()).ok).toBe(false);
+});
+
+test("a scheduled dry run outside the test env drops nothing", async () => {
+  mailStatus = 500;
+  await call(env());
+  await expect(runSchedule(env({ MAIL_MODE: "dry-run" }))).rejects.toThrow(
+    "misconfigured",
+  );
+  expect(waiting()).toHaveLength(1);
 });
 
 const post = (payload: Record<string, unknown>) =>

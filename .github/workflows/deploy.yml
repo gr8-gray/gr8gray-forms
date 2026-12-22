@@ -1,8 +1,8 @@
 name: Deploy Worker
 # test Worker + full submission -> upload a version -> check its preview URL ->
-# promote that same version -> confirm production serves this commit.
-# A failure at any step leaves production on the version it already had, except
-# the last one, which only reports.
+# promote that same version -> apply the cron schedule -> confirm production serves this commit.
+# A failure up to and including the promotion leaves production on the version it
+# already had. The two steps after it run with the new version already live.
 on:
   push:
     branches: [main]
@@ -63,5 +63,8 @@ jobs:
 
       - name: Promote that version to production
         run: npx wrangler versions deploy "$VERSION_ID@100%" -y
+      # Cron triggers are not part of a version, so promoting one does not apply them.
+      - name: Apply the lead-retry schedule
+        run: npx wrangler triggers deploy
       - name: Production serves this commit
         run: .github/scripts/wait-for-version.sh https://forms.gr8gray.dev "$GITHUB_SHA"
