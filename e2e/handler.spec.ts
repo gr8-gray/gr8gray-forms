@@ -12,16 +12,43 @@ const realFetch = globalThis.fetch;
 let mailStatus = 201;
 let mailsSent = 0;
 let logWrites = 0;
+let lastLog: { submission: Record<string, unknown> } | undefined;
+let lastMail: { textContent: string } | undefined;
+
+const TOKEN = { [TEASER_CONTRACT.turnstileTokenField]: "token" };
+/** What the six-field form posts. Must stay accepted: see src/contract.ts. */
+const SIX_FIELDS = {
+  name_email: "Handler · noreply@example.com",
+  one_liner: "handler check",
+  success_metric: "n/a",
+  deadline: "flexible",
+  budget: "unsure",
+  examples: "n/a",
+  ...TOKEN,
+};
+/** The least the short form can post. */
+const SHORT = {
+  name: "Handler",
+  email: "noreply@example.com",
+  one_liner: "handler check",
+  ...TOKEN,
+};
 
 test.beforeEach(() => {
   mailStatus = 201;
   mailsSent = 0;
   logWrites = 0;
-  globalThis.fetch = (async (input: string | URL | Request) => {
+  lastLog = undefined;
+  lastMail = undefined;
+  globalThis.fetch = (async (
+    input: string | URL | Request,
+    init?: RequestInit,
+  ) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("/siteverify")) return Response.json({ success: true });
     if (url.includes("api.brevo.com")) {
       mailsSent++;
+      lastMail = JSON.parse(String(init?.body));
       return new Response("{}", { status: mailStatus });
     }
     throw new Error(`unexpected request to ${url}`);
@@ -34,9 +61,10 @@ test.afterEach(() => {
 function env(over: Partial<Env> = {}, kvFails = false): Env {
   return {
     FORM_LOG: {
-      put: async () => {
+      put: async (_key: string, value: string) => {
         if (kvFails) throw new Error("KV write limit exceeded");
         logWrites++;
+        lastLog = JSON.parse(value);
       },
     } as unknown as KVNamespace,
     BREVO_API_KEY: "dummy",
@@ -48,22 +76,16 @@ function env(over: Partial<Env> = {}, kvFails = false): Env {
   };
 }
 
-function call(e: Env, origin = SITE_ORIGIN, method = "POST") {
+function call(
+  e: Env,
+  origin = SITE_ORIGIN,
+  method = "POST",
+  payload: Record<string, unknown> = SIX_FIELDS,
+) {
   const request = new Request(`https://forms.test${TEASER_CONTRACT.path}`, {
     method,
     headers: { Origin: origin, "Content-Type": "application/json" },
-    body:
-      method === "POST"
-        ? JSON.stringify({
-            name_email: "Handler · noreply@example.com",
-            one_liner: "handler check",
-            success_metric: "n/a",
-            deadline: "flexible",
-            budget: "unsure",
-            examples: "n/a",
-            [TEASER_CONTRACT.turnstileTokenField]: "token",
-          })
-        : undefined,
+    body: method === "POST" ? JSON.stringify(payload) : undefined,
   });
   return worker.fetch(request, e, {} as ExecutionContext);
 }
@@ -127,3 +149,62 @@ test("a logged lead whose mail failed is 202, as before", async () => {
   expect(r.status).toBe(202);
   expect(logWrites).toBe(1);
 });
+
+const post = (payload: Record<string, unknown>) =>
+  call(env(), SITE_ORIGIN, "POST", payload);
+
+test("the six-field payload is logged and mailed unchanged", async () => {
+  expect((await post(SIX_FIELDS)).status).toBe(200);
+  const { [TEASER_CONTRACT.turnstileTokenField]: _token, ...fields } =
+    SIX_FIELDS;
+  expect(lastLog?.submission).toEqual(fields);
+  expect(lastMail?.textContent).toContain(
+    "Name + email: Handler · noreply@example.com",
+  );
+});
+
+test("the short payload needs only name, email and one_liner", async () => {
+  expect((await post(SHORT)).status).toBe(200);
+  expect(lastLog?.submission).toEqual({
+    name_email: "Handler <noreply@example.com>",
+    one_liner: "handler check",
+  });
+  expect(lastMail?.textContent).toContain(
+    "Name + email: Handler <noreply@example.com>",
+  );
+  expect(lastMail?.textContent).toContain("Budget: not given");
+});
+
+test("optional fields may be blank and are kept when filled in", async () => {
+  const blank = { success_metric: "", deadline: "", budget: "", examples: " " };
+  expect((await post({ ...SHORT, ...blank })).status).toBe(200);
+  expect(lastLog?.submission).not.toHaveProperty("budget");
+
+  const r = await post({ ...SHORT, ...blank, budget: "2to5k" });
+  expect(r.status).toBe(200);
+  expect(lastLog?.submission.budget).toBe("2to5k");
+});
+
+const refused: [string, Record<string, unknown>, string[]][] = [
+  ["no contact at all", { name: "", email: "" }, ["name", "email"]],
+  ["a name without an email", { email: undefined }, ["email"]],
+  ["an email that is not an address", { email: "call me" }, ["email"]],
+  ["no one_liner", { one_liner: " " }, ["one_liner"]],
+  ["an unknown budget", { budget: "lots" }, ["budget"]],
+  ["an unknown deadline", { deadline: "soon" }, ["deadline"]],
+  ["a non-string optional field", { examples: 7 }, ["examples"]],
+  [
+    "over-long text",
+    { name: "x".repeat(101), examples: "x".repeat(1001) },
+    ["name", "examples"],
+  ],
+];
+for (const [what, change, fields] of refused) {
+  test(`${what} is refused with 400 and no side effect`, async () => {
+    const r = await post({ ...SHORT, ...change });
+    expect(r.status).toBe(400);
+    const { errors } = (await r.json()) as { errors: { field: string }[] };
+    expect(errors.map((e) => e.field)).toEqual(fields);
+    expect(logWrites + mailsSent).toBe(0);
+  });
+}

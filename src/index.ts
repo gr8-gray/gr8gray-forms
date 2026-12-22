@@ -38,12 +38,13 @@ const STATUS = TEASER_CONTRACT.status;
 type FieldError = { field: string; reason: string };
 
 type TeaserSubmission = {
+  /** The visitor's contact as one string, whichever form it arrived in. */
   name_email: string;
   one_liner: string;
-  success_metric: string;
-  deadline: DeadlineValue;
-  budget: BudgetValue;
-  examples: string;
+  success_metric?: string;
+  deadline?: DeadlineValue;
+  budget?: BudgetValue;
+  examples?: string;
 };
 
 const ALLOWED_ORIGINS: ReadonlySet<string> = new Set(ORIGIN_ALLOWLIST);
@@ -76,6 +77,13 @@ function validate(payload: Record<string, unknown>):
     }
   | { ok: false; errors: FieldError[] } {
   const errors: FieldError[] = [];
+  const { fieldMax, enums, emailPattern } = TEASER_CONTRACT;
+
+  /** Missing and blank mean the same: a form posts "" for an untouched field. */
+  function isBlank(name: string): boolean {
+    const v = payload[name];
+    return v == null || (typeof v === "string" && v.trim().length === 0);
+  }
 
   function strField(name: string, max: number): string {
     const v = payload[name];
@@ -105,16 +113,33 @@ function validate(payload: Record<string, unknown>):
     return v as T[number];
   }
 
+  /** `name` + `email`, or the older single field (see src/contract.ts). */
+  function contact(): string {
+    if (!isBlank("name_email")) {
+      return strField("name_email", fieldMax.name_email);
+    }
+    const name = strField("name", fieldMax.name);
+    const email = strField("email", fieldMax.email);
+    if (email && !emailPattern.test(email)) {
+      errors.push({ field: "email", reason: "must be an email address" });
+    }
+    return `${name} <${email}>`;
+  }
+
+  const optional = <T>(name: string, read: () => T): T | undefined =>
+    isBlank(name) ? undefined : read();
+
   const data: TeaserSubmission = {
-    name_email: strField("name_email", TEASER_CONTRACT.fieldMax.name_email),
-    one_liner: strField("one_liner", TEASER_CONTRACT.fieldMax.one_liner),
-    success_metric: strField(
-      "success_metric",
-      TEASER_CONTRACT.fieldMax.success_metric,
+    name_email: contact(),
+    one_liner: strField("one_liner", fieldMax.one_liner),
+    success_metric: optional("success_metric", () =>
+      strField("success_metric", fieldMax.success_metric),
     ),
-    deadline: enumField("deadline", TEASER_CONTRACT.enums.deadline),
-    budget: enumField("budget", TEASER_CONTRACT.enums.budget),
-    examples: strField("examples", TEASER_CONTRACT.fieldMax.examples),
+    deadline: optional("deadline", () => enumField("deadline", enums.deadline)),
+    budget: optional("budget", () => enumField("budget", enums.budget)),
+    examples: optional("examples", () =>
+      strField("examples", fieldMax.examples),
+    ),
   };
 
   if (errors.length > 0) return { ok: false, errors };
@@ -151,10 +176,10 @@ async function sendEmail(
     ``,
     `Name + email: ${submission.name_email}`,
     `One-liner: ${submission.one_liner}`,
-    `Success metric (90d): ${submission.success_metric}`,
-    `Timeline: ${submission.deadline}`,
-    `Budget: ${submission.budget}`,
-    `Examples: ${submission.examples}`,
+    `Success metric (90d): ${submission.success_metric ?? "not given"}`,
+    `Timeline: ${submission.deadline ?? "not given"}`,
+    `Budget: ${submission.budget ?? "not given"}`,
+    `Examples: ${submission.examples ?? "not given"}`,
   ];
   const text = lines.join("\n");
   const mail = {
