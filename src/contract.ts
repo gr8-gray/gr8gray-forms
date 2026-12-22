@@ -21,15 +21,28 @@ export const TEASER_CONTRACT = {
 
   /** Max lengths for the free-text fields. The site mirrors these as
    * `maxlength` attributes, so the Worker rejecting one usually means the
-   * two repos drifted. */
+   * two repos drifted.
+   *
+   * Required: `one_liner` and a contact, which is either `name` + `email` (the
+   * short form) or the single `name_email` field of the older six-field form.
+   * The older one stays accepted because the repos deploy separately and
+   * visitors keep old pages open. `name_email` wins when both are present.
+   * Every other field may be missing or blank. */
   fieldMax: {
+    name: 100,
+    email: 254,
     name_email: 200,
     one_liner: 500,
     success_metric: 500,
     examples: 1000,
   },
 
-  /** Enum allowlists. Order matches the site's rendered <option> order.
+  /** Shape of `email`, mirrored by the site as a `pattern` attribute.
+   * `name_email` is free text and is not checked against this. */
+  emailPattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+
+  /** Enum allowlists, checked only when the field is filled in. Order matches
+   * the site's rendered <option> order.
    * Trap: budget value names are historical ("lt2k") while the site's labels
    * say $2.5K — the VALUES are the wire contract, labels are site copy. */
   enums: {

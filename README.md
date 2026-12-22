@@ -8,7 +8,7 @@ Cloudflare Worker that backs the teaser form on `gr8gray.dev`.
 gr8gray.dev /#contact  → POST JSON  → this Worker
                                        ↓
                        1. Verify Turnstile token
-                       2. Validate schema (6 known fields)
+                       2. Validate schema (name, email, one-liner; the rest optional)
                        3. Write submission to KV (audit log)
                        4. Send email to Eric via Brevo
                        5. Return { ok: true }
@@ -57,12 +57,16 @@ Single-sourced in `src/contract.ts` (`TEASER_CONTRACT`) — the site mirrors it 
 
 ```ts
 {
-  name_email:      string  // required, ≤200
+  name:            string  // required, ≤100
+  email:           string  // required, ≤254
+  name_email:      string  // older form: accepted instead of name + email, ≤200
   one_liner:       string  // required, ≤500
-  success_metric:  string  // required, ≤500
+  // everything below is optional
+  success_metric:  string  // ≤500
   deadline:        "hard" | "soft" | "flexible"
   budget:          "lt2k" | "2to5k" | "5to10k" | "10to25k" | "gt25k" | "unsure"
-  examples:        string  // required, ≤1000
-  "cf-turnstile-response": string  // injected by widget
+  examples:        string  // ≤1000
+
+  "cf-turnstile-response": string  // required, injected by widget
 }
 ```

@@ -29,15 +29,21 @@ code is the source.
 
 **Request:** JSON body with:
 
-| field                   | constraint                                                        |
-| ----------------------- | ----------------------------------------------------------------- |
-| `name_email`            | string, required, ≤200                                            |
-| `one_liner`             | string, required, ≤500                                            |
-| `success_metric`        | string, required, ≤500                                            |
-| `deadline`              | `hard` \| `soft` \| `flexible`                                    |
-| `budget`                | `lt2k` \| `2to5k` \| `5to10k` \| `10to25k` \| `gt25k` \| `unsure` |
-| `examples`              | string, required, ≤1000                                           |
-| `cf-turnstile-response` | Turnstile token, verified server-side FIRST                       |
+| field                   | constraint                                                                  |
+| ----------------------- | --------------------------------------------------------------------------- |
+| `name`                  | string, required, ≤100                                                      |
+| `email`                 | an email address, required, ≤254                                            |
+| `one_liner`             | string, required, ≤500                                                      |
+| `success_metric`        | string, optional, ≤500                                                      |
+| `deadline`              | optional: `hard` \| `soft` \| `flexible`                                    |
+| `budget`                | optional: `lt2k` \| `2to5k` \| `5to10k` \| `10to25k` \| `gt25k` \| `unsure` |
+| `examples`              | string, optional, ≤1000                                                     |
+| `cf-turnstile-response` | Turnstile token, verified server-side FIRST                                 |
+
+A blank optional field counts as missing. `name_email` (string, ≤200) is accepted in place of `name` + `email`:
+it is what the older six-field form sends, so this Worker can be deployed before the site, and pages already open
+keep working. An older Worker refuses the short form, so deploy the Worker first and never roll it back alone.
+The log and the email always hold the contact as one string, `name_email`.
 
 **Responses:**
 
