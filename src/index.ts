@@ -34,8 +34,8 @@ export interface Env {
   GIT_SHA?: string;
 }
 
-/** Each retry is an outside request, and the free plan allows 50 per run. */
-const RETRIES_PER_RUN = 40;
+/** Each retry is up to two outside requests, and the free plan allows 50 per run. */
+const RETRIES_PER_RUN = 25;
 const LEAD_TTL_SECONDS = 60 * 60 * 24 * 365; // 1 year
 
 type AuditEntry = {
@@ -176,6 +176,18 @@ async function verifyTurnstile(
   return result.success === true;
 }
 
+/** The visitor's address, or undefined when the contact holds none that is safe
+ * to use. The last one wins: the short form is stored as `name <email>`. */
+function replyAddress(contact: string): string | undefined {
+  return contact
+    .split(/[\s<>()[\],;:"·|/]+/)
+    .map((word) => word.replace(/\.+$/, ""))
+    .filter((word) =>
+      /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(word),
+    )
+    .at(-1);
+}
+
 async function sendEmail(
   env: Env,
   submission: TeaserSubmission,
@@ -186,7 +198,7 @@ async function sendEmail(
     /** Set on a retry: when the visitor really sent it. */
     delayedSince?: string;
   },
-): Promise<{ to: string; subject: string }> {
+): Promise<{ to: string; subject: string; replyTo?: string }> {
   const lines = [
     `New gr8gray.dev teaser submission`,
     `ID: ${meta.id}`,
@@ -207,26 +219,33 @@ async function sendEmail(
   const mail = {
     to: env.NOTIFY_TO,
     subject: `[gr8gray.dev] ${submission.one_liner.slice(0, 60)}`,
+    replyTo: replyAddress(submission.name_email),
   };
   if (env.MAIL_MODE === "dry-run") return mail;
 
-  const r = await fetch("https://api.brevo.com/v3/smtp/email", {
-    method: "POST",
-    headers: {
-      "api-key": env.BREVO_API_KEY,
-      accept: "application/json",
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      sender: { email: env.NOTIFY_FROM, name: "gr8gray.dev" },
-      to: [{ email: mail.to }],
-      subject: mail.subject,
-      htmlContent: `<pre>${text.replace(/[&<>]/g, (c) =>
-        c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;",
-      )}</pre>`,
-      textContent: text,
-    }),
-  });
+  const send = (replyTo?: string) =>
+    fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "api-key": env.BREVO_API_KEY,
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        sender: { email: env.NOTIFY_FROM, name: "gr8gray.dev" },
+        to: [{ email: mail.to }],
+        ...(replyTo ? { replyTo: { email: replyTo } } : {}),
+        subject: mail.subject,
+        htmlContent: `<pre>${text.replace(/[&<>]/g, (c) =>
+          c === "&" ? "&amp;" : c === "<" ? "&lt;" : "&gt;",
+        )}</pre>`,
+        textContent: text,
+      }),
+    });
+
+  let r = await send(mail.replyTo);
+  // An address Brevo refuses must not cost the lead: every retry would fail too.
+  if (r.status === 400 && mail.replyTo) r = await send();
 
   if (r.status !== 201) {
     const body = await r.text();

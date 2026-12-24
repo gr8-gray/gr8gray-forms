@@ -41,6 +41,7 @@ for (const [form, submission] of [
     expect(body.dryRun).toBe(true);
     expect(body.mail.to).toBe("notify@example.com");
     expect(body.mail.subject).toContain(submission.one_liner);
+    expect(body.mail.replyTo).toBe("noreply@example.com");
   });
 }
 

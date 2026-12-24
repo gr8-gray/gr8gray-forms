@@ -74,6 +74,7 @@ files flag it).
    itself fails, the email still goes out.
    Inspect: `npx wrangler kv key list --binding FORM_LOG` / `... key get <id>`.
 2. **Email via Brevo** — plain-text + HTML to `NOTIFY_TO` from `NOTIFY_FROM`.
+   Reply-To is the visitor's address when the contact holds a usable one; if Brevo refuses it, the email goes without.
 3. **If the email fails** — the same entry is also stored under `retry:<id>`. A cron trigger runs every
    15 minutes, sends up to 40 waiting leads (marked "Delayed:") and deletes each `retry:` key once sent.
    A run that leaves any lead unsent throws, so it shows as failed under the Worker's cron events. Nothing

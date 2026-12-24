@@ -10,11 +10,13 @@ const SITE_ORIGIN = "https://gr8gray.dev";
 const realFetch = globalThis.fetch;
 
 let mailStatus = 201;
+/** Brevo answers 400 to any mail that carries a Reply-To. */
+let refuseReplyTo = false;
 let mailsSent = 0;
 let logWrites = 0;
 const kv = new Map<string, string>();
 let lastLog: { submission: Record<string, unknown> } | undefined;
-let lastMail: { textContent: string } | undefined;
+let lastMail: { textContent: string; replyTo?: { email: string } } | undefined;
 
 const TOKEN = { [TEASER_CONTRACT.turnstileTokenField]: "token" };
 /** What the six-field form posts. Must stay accepted: see src/contract.ts. */
@@ -37,6 +39,7 @@ const SHORT = {
 
 test.beforeEach(() => {
   mailStatus = 201;
+  refuseReplyTo = false;
   mailsSent = 0;
   logWrites = 0;
   kv.clear();
@@ -51,7 +54,8 @@ test.beforeEach(() => {
     if (url.includes("api.brevo.com")) {
       mailsSent++;
       lastMail = JSON.parse(String(init?.body));
-      return new Response("{}", { status: mailStatus });
+      const refused = refuseReplyTo && lastMail?.replyTo;
+      return new Response("{}", { status: refused ? 400 : mailStatus });
     }
     throw new Error(`unexpected request to ${url}`);
   }) as typeof fetch;
@@ -259,6 +263,48 @@ test("optional fields may be blank and are kept when filled in", async () => {
   const r = await post({ ...SHORT, ...blank, budget: "2to5k" });
   expect(r.status).toBe(200);
   expect(lastLog?.submission.budget).toBe("2to5k");
+});
+
+const replyTo: [string, Record<string, unknown>, string | undefined][] = [
+  ["the short form's email", SHORT, "noreply@example.com"],
+  ["an address in the older field", SIX_FIELDS, "noreply@example.com"],
+  [
+    "the email, not an address typed as the name",
+    { ...SHORT, name: "other@example.com" },
+    "noreply@example.com",
+  ],
+  [
+    "nobody when the older field has no address",
+    { ...SIX_FIELDS, name_email: "Handler, call me" },
+    undefined,
+  ],
+  [
+    "nobody rather than part of an address",
+    { ...SHORT, email: "joséa@example.com" },
+    undefined,
+  ],
+];
+for (const [who, payload, email] of replyTo) {
+  test(`a reply goes to ${who}`, async () => {
+    expect((await post(payload)).status).toBe(200);
+    expect(lastMail?.replyTo).toEqual(email ? { email } : undefined);
+  });
+}
+
+test("a retried mail also replies to the visitor", async () => {
+  mailStatus = 500;
+  await post(SHORT);
+  mailStatus = 201;
+  await runSchedule(env());
+  expect(lastMail?.replyTo).toEqual({ email: "noreply@example.com" });
+});
+
+test("a lead whose address Brevo refuses is still mailed, without Reply-To", async () => {
+  refuseReplyTo = true;
+  expect((await post(SHORT)).status).toBe(200);
+  expect(mailsSent).toBe(2);
+  expect(lastMail).not.toHaveProperty("replyTo");
+  expect(waiting()).toEqual([]);
 });
 
 const refused: [string, Record<string, unknown>, string[]][] = [
